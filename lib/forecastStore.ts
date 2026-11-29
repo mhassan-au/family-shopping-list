@@ -3,6 +3,7 @@ import { db } from "./firebase";
 import { getCurrentUsername } from "./currentUser";
 import type { ForecastAuditRecord, ForecastDirection, ForecastFrequency, ForecastMonth, ForecastOccurrenceOverride, ForecastOneOff, ForecastOneOffKind, ForecastOverride, ForecastSchedule } from "./types";
 import { isValidScheduleInactiveDate, nextScheduleOccurrence, toDateKey } from "./forecast";
+import { forecastSpendingPlans, type ForecastSpendingPlan } from "./spendingStore";
 
 const schedules = collection(db, "forecast_schedules");
 const oneOffs = collection(db, "forecast_one_offs");
@@ -71,7 +72,7 @@ export async function inactivateForecastSchedule(schedule: ForecastSchedule, ina
   await batch.commit();
 }
 
-export async function editFutureForecastExpense(schedule: ForecastSchedule, name: string, amount: number, effectiveDate: string) {
+export async function editFutureForecastExpense(schedule: ForecastSchedule, name: string, amount: number, effectiveDate: string, plan?: ForecastSpendingPlan) {
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   const from = toDateKey(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate());
@@ -84,11 +85,13 @@ export async function editFutureForecastExpense(schedule: ForecastSchedule, name
   const batch = writeBatch(db);
   const reason = "Edited future recurring expense";
   batch.update(doc(schedules, schedule.id), { active: false, inactiveAt: effectiveDate, inactiveReason: reason });
-  batch.set(doc(schedules), {
+  const replacement = doc(schedules);
+  batch.set(replacement, {
     kind: schedule.kind, name, amount, frequency: schedule.frequency,
     firstDate: effectiveDate, anchorDay: schedule.anchorDay ?? Number(schedule.firstDate.slice(-2)),
     active: true, createdAt: serverTimestamp(), createdAtMs: Date.now(), createdBy: getCurrentUsername(),
   });
+  if (plan) batch.set(doc(forecastSpendingPlans, replacement.id), { mode: plan.mode, category: plan.category, merchant: plan.merchant });
   batch.set(doc(audit), auditData("schedule_inactivated", schedule.name, "Active", `Inactive from ${effectiveDate}`, reason));
   batch.set(doc(audit), auditData("schedule_created", name, "Not set", `${schedule.kind}:${amount}:${schedule.frequency}`, reason));
   await batch.commit();

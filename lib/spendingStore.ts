@@ -1,12 +1,21 @@
 import { collection, doc, runTransaction, setDoc } from "firebase/firestore";
 import { db } from "./firebase";
 import { importIdentities, merchantKey, type Coverage, type ImportedRow, type Review } from "./spending";
+import type { SpendingPlan } from "./forecastReconciliation";
 
 export const westpacRows = collection(db, "westpac_rows");
 export const westpacCoverage = collection(db, "westpac_coverage");
 export const spendingReviews = collection(db, "spending_reviews");
 export const merchantReviews = collection(db, "spending_merchants");
 export const spendingSettings = collection(db, "spending_settings");
+export const forecastSpendingPlans = collection(db, "forecast_spending_plans");
+
+export type ForecastSpendingPlan = SpendingPlan;
+export type SpendingSetting = { date: string } | { category: string; cents: number };
+
+export function saveForecastSpendingPlan(scheduleId: string, plan: ForecastSpendingPlan) {
+  return setDoc(doc(forecastSpendingPlans, scheduleId), plan);
+}
 
 export type WestpacRow = Omit<ImportedRow, "externalId"> & { account: string };
 

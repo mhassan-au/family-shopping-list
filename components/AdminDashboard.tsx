@@ -10,6 +10,8 @@ import { BANK_ACCOUNTS, runManualBankSync } from "@/lib/bankSync";
 import { BankAccountKey, BankSyncAuditRecord } from "@/lib/types";
 import type { ForecastAuditRecord, ForecastSchedule } from "@/lib/types";
 import { useForecast } from "@/hooks/useForecast";
+import { useSpendingRecords } from "@/hooks/useSpendingRecords";
+import { forecastSpendingPlans, saveForecastSpendingPlan, type ForecastSpendingPlan } from "@/lib/spendingStore";
 import { addForecastSchedule, editFutureForecastExpense, inactivateForecastSchedule, deleteInactiveForecastSchedule } from "@/lib/forecastStore";
 import { isValidScheduleInactiveDate, nextScheduleOccurrence, scheduleOccurrencesBetween, sortSchedulesByNextOccurrence, toDateKey } from "@/lib/forecast";
 import DeviceDebugId from "./DeviceDebugId";
@@ -62,6 +64,7 @@ export default function AdminDashboard({
   const config = useCategoryConfig();
   const bankSync = useBankSync(login?.role === "owner");
   const forecast = useForecast();
+  const spendingPlans = useSpendingRecords<ForecastSpendingPlan>(forecastSpendingPlans);
   const [activeTab, setActiveTab] = useState<CategoryKind>("shops");
   const [dialog, setDialog] = useState<{
     mode: "add" | "edit";
@@ -304,7 +307,7 @@ export default function AdminDashboard({
 
   async function saveFutureExpense(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!historySchedule || !nextEditDate || savingExpenseEdit) return;
+    if (!historySchedule || !nextEditDate || savingExpenseEdit || spendingPlans.loading || spendingPlans.error) return;
     const fields = new FormData(event.currentTarget);
     const name = String(fields.get("description")).trim();
     const amount = Number(fields.get("amount"));
@@ -312,7 +315,7 @@ export default function AdminDashboard({
     setSavingExpenseEdit(true);
     setInactiveError("");
     try {
-      await editFutureForecastExpense(historySchedule, name, amount, nextEditDate);
+      await editFutureForecastExpense(historySchedule, name, amount, nextEditDate, spendingPlans.rows.find((plan) => plan.id === historySchedule.id));
       closeScheduleHistory();
     } catch {
       setInactiveError(UI_TEXT.admin.saveFailed);
@@ -510,7 +513,9 @@ export default function AdminDashboard({
               ))}
             </div>
             {!historySchedule.active && <button type="button" onClick={() => setScheduleToDelete(historySchedule)} className="mt-4 rounded-lg border border-rose-300 px-3 py-2 text-rose-700 dark:text-rose-300">{UI_TEXT.admin.deleteSchedule}</button>}
-            {nextEditDate && <form key={historySchedule.id} onSubmit={saveFutureExpense} className="mt-4 space-y-2 rounded-lg border p-3">
+            {historySchedule.kind === "expense" && (spendingPlans.error ? <p role="alert">{UI_TEXT.admin.forecastPlanFailed}</p>
+              : !spendingPlans.loading && <ForecastPlanEditor key={historySchedule.id} schedule={historySchedule} plan={spendingPlans.rows.find((plan) => plan.id === historySchedule.id)} categories={config.expenses} />)}
+            {nextEditDate && !spendingPlans.loading && !spendingPlans.error && <form key={`edit-${historySchedule.id}`} onSubmit={saveFutureExpense} className="mt-4 space-y-2 rounded-lg border p-3">
               <p className="font-semibold">{UI_TEXT.admin.editFutureExpense}</p>
               <p className="text-sm">{UI_TEXT.admin.editFutureExpenseFrom(formatUpcomingDate(nextEditDate))}</p>
               <label className="block">{UI_TEXT.expenses.description}<input name="description" className="input w-full" defaultValue={historySchedule.name} maxLength={80} required /></label>
@@ -537,6 +542,38 @@ export default function AdminDashboard({
       {showBankSyncReport && <BankSyncReport records={bankSync.audit} onClose={() => setShowBankSyncReport(false)} />}
     </main>
   );
+}
+
+function ForecastPlanEditor({ schedule, plan, categories }: { schedule: ForecastSchedule; plan?: ForecastSpendingPlan; categories: string[] }) {
+  const [mode, setMode] = useState<ForecastSpendingPlan["mode"]>(plan?.mode ?? "bill");
+  const [status, setStatus] = useState("");
+  const [saving, setSaving] = useState(false);
+  const copy = UI_TEXT.admin;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const form = new FormData(event.currentTarget);
+    const category = String(form.get("category") ?? "");
+    const merchant = String(form.get("merchant") ?? "").trim();
+    if (mode === "budget" && !categories.includes(category)) return;
+    setSaving(true);
+    try {
+      await saveForecastSpendingPlan(schedule.id, mode === "budget" ? { mode, category, merchant: "" } : { mode, category: "", merchant });
+      setStatus(copy.forecastPlanSaved);
+    } catch { setStatus(copy.forecastPlanFailed); }
+    finally { setSaving(false); }
+  }
+  return <form onSubmit={(event) => void submit(event)} className="mt-4 space-y-2 rounded-lg border p-3">
+    <label className="block">{copy.forecastSpendingType}<select className="input w-full" value={mode} onChange={(event) => setMode(event.target.value as ForecastSpendingPlan["mode"])}>
+      <option value="bill">{copy.forecastFixedBill}</option><option value="budget">{copy.forecastBudget}</option>
+    </select></label>
+    {mode === "budget" ? <label className="block">{copy.forecastBudgetCategory}<select name="category" className="input w-full" defaultValue={plan?.category ?? ""} required>
+      <option value="">{UI_TEXT.spending.none}</option>{categories.map((category) => <option key={category}>{category}</option>)}
+    </select></label> : <label className="block">{copy.forecastBillMerchant}<input name="merchant" className="input w-full" defaultValue={plan?.merchant || schedule.name} maxLength={80} /></label>}
+    <p className="text-sm">{copy.forecastPlanHelp}</p>
+    <button disabled={saving} className="rounded-lg border px-3 py-2">{saving ? UI_TEXT.common.pleaseWait : UI_TEXT.common.save}</button>
+    {status && <p role="status">{status}</p>}
+  </form>;
 }
 
 function BankSyncReport({ records, onClose }: { records: BankSyncAuditRecord[]; onClose: () => void }) {

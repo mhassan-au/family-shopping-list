@@ -19,6 +19,7 @@ try {
     batch.set(doc(db, "approved_devices", "synthetic-contributor"), { approved: true });
     batch.set(doc(db, "bank_admin_devices", "synthetic-owner"), { approved: true });
     batch.set(doc(db, "pending_bank_transactions", "peu__synthetic-up"), { accountKey: "peu", externalId: "synthetic-up", amount: 18 });
+    batch.set(doc(db, "forecast_schedules", "synthetic-budget"), { kind: "expense" });
     await batch.commit();
   });
   const owner = env.authenticatedContext("synthetic-owner").firestore();
@@ -55,7 +56,9 @@ try {
   assert.equal(await importRows(opening), 0);
   assert.equal((await getDoc(rejected)).data().kind, "rejected");
   await assertSucceeds(setDoc(doc(owner, "spending_settings", "payday"), { date: "2026-10-25" }));
-  for (const name of ["westpac_rows", "westpac_coverage", "spending_reviews", "spending_merchants", "spending_settings"]) {
+  await assertSucceeds(setDoc(doc(owner, "forecast_spending_plans", "synthetic-budget"), { mode: "budget", category: "Grocery", merchant: "" }));
+  await assertFails(setDoc(doc(owner, "forecast_spending_plans", "missing"), { mode: "bill", category: "", merchant: "Test bill" }));
+  for (const name of ["westpac_rows", "westpac_coverage", "spending_reviews", "spending_merchants", "spending_settings", "forecast_spending_plans"]) {
     await assertFails(getDocs(collection(contributor, name)));
   }
   await assertFails(setDoc(doc(contributor, "spending_settings", "payday"), { date: "2026-10-25" }));

@@ -1,11 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { doc, onSnapshot, setDoc, type CollectionReference } from "firebase/firestore";
+import { doc, setDoc } from "firebase/firestore";
+import { useSpendingRecords as useRecords } from "@/hooks/useSpendingRecords";
+import { subscribeForecastSchedules } from "@/lib/forecastStore";
+import { scheduleOccurrencesBetween } from "@/lib/forecast";
+import type { ForecastSchedule } from "@/lib/types";
 import { useExpenses } from "@/hooks/useExpenses";
 import { useBankSync } from "@/hooks/useBankSync";
 import { normalizeConfiguredCategory, useCategoryConfig } from "@/hooks/useCategoryConfig";
 import { BANK_ACCOUNTS } from "@/lib/bankSync";
 import { coversPeriod, dateKey, fortnight, localDate, merchantKey, possibleTransferIds, reviewHint, spendingCents, suggestCsvReview, suggestSpendingCategory, type Coverage, type Review, type ReviewKind } from "@/lib/spending";
-import { merchantReviews, saveSpendingReview, spendingReviews, spendingSettings, westpacCoverage, westpacRows, type WestpacRow } from "@/lib/spendingStore";
+import { forecastSpendingPlans, merchantReviews, saveSpendingReview, spendingReviews, spendingSettings, westpacCoverage, westpacRows, type WestpacRow, type ForecastSpendingPlan } from "@/lib/spendingStore";
 import { UI_TEXT } from "@/lib/uiText";
 import WestpacImport from "./WestpacImport";
 
@@ -17,14 +21,6 @@ type Source = "up" | "westpac" | "manual" | "shopping";
 type ActualRow = { id: string; source: Source; account: string; date: string; description: string; cents: number; review?: Review; reason?: string };
 type Setting = { date: string } | { category: string; cents: number };
 
-function useRecords<T>(ref: CollectionReference) {
-  const [state, setState] = useState<{ rows: ({ id: string } & T)[]; loading: boolean; error: boolean }>({ rows: [], loading: true, error: false });
-  useEffect(() => onSnapshot(ref, (snapshot) => {
-    setState({ rows: snapshot.docs.map((item) => ({ ...(item.data() as T), id: item.id })), loading: false, error: false });
-  }, () => setState({ rows: [], loading: false, error: true })), [ref]);
-  return state;
-}
-
 export default function ActualSpending({ onBack }: { onBack: () => void }) {
   const ledger = useExpenses();
   const bank = useBankSync(true);
@@ -34,6 +30,10 @@ export default function ActualSpending({ onBack }: { onBack: () => void }) {
   const reviews = useRecords<Review>(spendingReviews);
   const merchants = useRecords<Review & { merchant: string }>(merchantReviews);
   const settings = useRecords<Setting>(spendingSettings);
+  const plans = useRecords<ForecastSpendingPlan>(forecastSpendingPlans);
+  const [schedules, setSchedules] = useState<{ rows: ForecastSchedule[]; loading: boolean; error: boolean }>({ rows: [], loading: true, error: false });
+  useEffect(() => subscribeForecastSchedules((rows) => setSchedules({ rows, loading: false, error: false }),
+    () => setSchedules({ rows: [], loading: false, error: true })), []);
   const [showImport, setShowImport] = useState(false);
   const [source, setSource] = useState<Source | "all">("all");
   const [onlyReview, setOnlyReview] = useState(false);
@@ -90,8 +90,19 @@ export default function ActualSpending({ onBack }: { onBack: () => void }) {
     totals.set(key, (totals.get(key) ?? 0) + spendingCents(row.cents, row.review));
   }
   const budgets = new Map(settings.rows.flatMap((row) => "category" in row ? [[category(row.category), row.cents] as const] : []));
+  const scheduleBudgets = new Map<string, number>();
+  const scheduleById = new Map(schedules.rows.map((row) => [row.id, row]));
+  if (period) for (const plan of plans.rows) {
+    const schedule = scheduleById.get(plan.id);
+    if (!schedule || plan.mode !== "budget") continue;
+    const name = category(plan.category);
+    const cents = scheduleOccurrencesBetween(schedule, period.start, period.end).reduce((sum, row) => sum + Math.round(row.amount * 100), 0);
+    scheduleBudgets.set(name, (scheduleBudgets.get(name) ?? 0) + cents);
+  }
+  for (const [name, cents] of scheduleBudgets) budgets.set(name, cents);
   const categories = [...new Set([...config.expenses, ...budgets.keys(), ...totals.keys()])].filter(Boolean);
-  const loaded = [westpac, coverage, reviews, merchants, settings, ledger].every((state) => !state.loading && !state.error);
+  const sources = [westpac, coverage, reviews, merchants, settings, ledger, plans, schedules];
+  const loaded = sources.every((state) => !state.loading && !state.error);
   const visible = (onlyReview ? reviewRows : inPeriod).filter((row) => source === "all" || source === row.source);
 
   async function savePayday(event: FormEvent<HTMLFormElement>) {
@@ -157,7 +168,7 @@ export default function ActualSpending({ onBack }: { onBack: () => void }) {
 
   return <main className="mx-auto max-w-md space-y-4 p-4">
     <header className="flex items-center justify-between"><h2 className="text-xl font-bold">{copy.title}</h2><button onClick={onBack}>{UI_TEXT.common.back}</button></header>
-    {!loaded && <p role="status">{[westpac, coverage, reviews, merchants, settings, ledger].some((state) => state.error) ? copy.error : UI_TEXT.common.pleaseWait}</p>}
+    {!loaded && <p role="status">{sources.some((state) => state.error) ? copy.error : UI_TEXT.common.pleaseWait}</p>}
     {loaded && <>
       <button className="rounded bg-blue-700 px-3 py-2 text-white" aria-expanded={showImport} onClick={() => setShowImport(!showImport)}>{copy.importAction}</button>
       {showImport && <WestpacImport accounts={accountNames} expenses={ledger.expenses} />}
@@ -216,10 +227,10 @@ export default function ActualSpending({ onBack }: { onBack: () => void }) {
               <span className="font-medium">{name}</span>
               <span className="block text-sm">{copy.actual} {aud(actual)} · {budget === undefined ? copy.unbudgeted : `${copy.budget} ${aud(budget)} · ${copy.remaining} ${aud(budget - actual)}`}</span>
             </summary>
-            <form onSubmit={(event) => void saveBudget(event, name)} className="mt-2 flex items-end gap-2">
+            {scheduleBudgets.has(name) ? <p className="mt-2 text-sm">{copy.fromForecastSchedules}</p> : <form onSubmit={(event) => void saveBudget(event, name)} className="mt-2 flex items-end gap-2">
               <label>{copy.budgetAmount(name)}<input key={budget} className="input block w-full" name="budget" type="number" min="0" max="9999999.99" step="0.01" defaultValue={budget === undefined ? "" : budget / 100} required /></label>
               <button className="rounded border px-3 py-2">{UI_TEXT.common.save}</button>
-            </form>
+            </form>}
           </details>;
         })}
       </section>}

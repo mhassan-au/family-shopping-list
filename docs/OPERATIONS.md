@@ -1,5 +1,7 @@
 # Operations and troubleshooting
 
+Verify Forecast reconciliation on the test branch with synthetic accepted Up and CSV rows. Set a payday in Actual spending. In **Settings → Forecast schedules → Expenses**, choose **Variable budget** and pair a schedule with its category, or choose **Fixed bill** and enter distinctive text from its bank description. Check that a matched bill appears once at the actual value and date and that accepted spending reduces the remaining budget reserve. Publish the updated Rules to the test project before checking these settings.
+
 Publish the updated Firestore Rules before releasing the Actual spending UI and its Up acceptance change. In an isolated test project, use synthetic transactions to verify that a repeat or overlapping export reports existing rows, that contributor devices cannot access the new collections, and that the Up Accept/Reject workflow still saves and deduplicates correctly. In **Expenses → Actual spending**, set a known payday and enter budgets for the categories you want to track. Use a consistent bank or card label and mapping. For an export without transaction IDs, select a complete inclusive date range. Map a signed amount column or separate debit and credit columns. Accept or reject queued rows after import. Coverage is recorded only for complete imports with zero invalid rows.
 
 ## Routine workflow

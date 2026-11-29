@@ -4,7 +4,7 @@ export type ForecastEntry = {
   description: string;
   amount: number;
   direction: "income" | "expense";
-  source: "scheduled" | "recurring" | "one-off" | "actual" | "loan-repayment" | "wish";
+  source: "scheduled" | "recurring" | "one-off" | "actual" | "loan-repayment" | "wish" | "bank-actual" | "budget";
   excluded?: boolean;
   scheduleId?: string;
 };

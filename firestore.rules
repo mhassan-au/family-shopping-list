@@ -644,6 +644,15 @@ service cloud.firestore {
         && validSpendingReview(request.resource.data);
       allow delete: if false;
     }
+    match /forecast_spending_plans/{scheduleId} {
+      allow read: if bankAdminDevice();
+      allow create, update: if bankAdminDevice()
+        && getAfter(/databases/$(database)/documents/forecast_schedules/$(scheduleId)).data.kind == 'expense'
+        && request.resource.data.keys().hasOnly(['mode', 'category', 'merchant'])
+        && ((request.resource.data.mode == 'budget' && validText(request.resource.data.category, 40) && request.resource.data.merchant == '')
+          || (request.resource.data.mode == 'bill' && request.resource.data.category == '' && validOptionalText(request.resource.data.merchant, 80)));
+      allow delete: if false;
+    }
     match /spending_settings/{settingId} {
       allow read: if bankAdminDevice();
       allow create, update: if bankAdminDevice() && (
