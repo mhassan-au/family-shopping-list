@@ -1,5 +1,7 @@
 # Operations and troubleshooting
 
+Publish the updated Firestore Rules before releasing the Actual spending UI and its Up acceptance change. In an isolated test project, use synthetic transactions to verify that a repeat or overlapping export reports existing rows, that contributor devices cannot access the new collections, and that the Up Accept/Reject workflow still saves and deduplicates correctly. In **Expenses → Actual spending**, set a known payday and enter budgets for the categories you want to track. Use a consistent bank or card label and mapping. For an export without transaction IDs, select a complete inclusive date range. Map a signed amount column or separate debit and credit columns. Accept or reject queued rows after import. Coverage is recorded only for complete imports with zero invalid rows.
+
 ## Routine workflow
 
 ```bash
@@ -94,13 +96,13 @@ Run `npm run dev` and open `http://localhost:3000`.
 - Each account records its own checkpoint under `bank_sync`; a 48-hour overlap is queried automatically.
 - Confirm the published Rules include `bank_sync_audit`; successful sync responses are withheld if their audit event cannot be recorded.
 
-### Duplicate expense warning
+### Review imported transactions
 
-The warning appears only when description, category, and amount match another expense from the same local calendar day. Choose **Save anyway** for a legitimate repeated expense, or **Cancel** to review the entry. This warning does not delete or modify existing transactions.
+Up and CSV acceptance prefill a category from remembered merchant choices, then known merchant patterns. Unrecognized merchants fall back to Other. Verify the proposed category before accepting and use Reject to exclude a queued transaction. Review possible matches with historical manual entries before counting the import.
 
-### Shopping total transfer
+### Clearing the shopping list
 
-Use **Transfer to Expenses & Clear** in the completed-items popup to add its final total as one `Grocery` expense and clear the completed list. The Auto added tag identifies the resulting transaction. Use **Clear completed** when no expense should be created.
+Use **Clear completed** to clear the shopping list. Record the purchase by accepting the corresponding bank transaction.
 
 ## Firestore housekeeping
 

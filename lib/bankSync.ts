@@ -172,6 +172,7 @@ export async function acceptPendingBankTransaction(
     unusual: isExpenseAmountUnusual(category, transaction.amount),
     source: "up-bank",
     sourceTransactionId: transaction.externalId,
+    sourceOccurredAtMs: transaction.occurredAtMs,
     ...(transaction.accountKey ? { sourceAccount: transaction.accountKey } : {}),
   });
   batch.set(processedRef, {

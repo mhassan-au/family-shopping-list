@@ -49,6 +49,7 @@ export interface Expense {
   source?: "shopping-transfer" | "up-bank";
   sourceTransactionId?: string;
   sourceAccount?: BankAccountKey;
+  sourceOccurredAtMs?: number;
 }
 
 export type BankAccountKey = "peu" | "shamir";

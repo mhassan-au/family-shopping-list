@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FiBarChart2, FiCheck, FiChevronsRight, FiPlus, FiSliders, FiX } from "react-icons/fi";
+import { FiBarChart2, FiCheck, FiSliders, FiX } from "react-icons/fi";
 import {
   EXPENSE_AUTO_TRANSFER_STYLE,
   EXPENSE_UNUSUAL_STYLE,
@@ -10,28 +10,22 @@ import {
   isExpenseAmountUnusual,
   normalizeExpenseCategory,
 } from "@/lib/config";
-import { createExpense, createExpenseAmendment } from "@/lib/expenses";
 import { Expense, PendingBankTransaction } from "@/lib/types";
 import { UI_TEXT } from "@/lib/uiText";
 import {
   INPUT_LIMITS,
-  isValidExpenseAmount,
   isValidExpenseDescription,
-  isValidAmendmentAmount,
-  isValidAmendmentInput,
-  isValidPriceInput,
 } from "@/lib/validation";
 import { useExpenses } from "@/hooks/useExpenses";
 import { getDropdownOptionClass } from "@/lib/dropdownStyle";
-import { useSmartMoneyInput } from "@/hooks/useSmartMoneyInput";
 import { normalizeConfiguredCategory, useCategoryConfig } from "@/hooks/useCategoryConfig";
 import { getDeviceLogin } from "@/lib/device";
 import { useBankSync } from "@/hooks/useBankSync";
 import { acceptPendingBankTransaction, rejectPendingBankTransaction } from "@/lib/bankSync";
-import AmountChoiceDialog from "@/components/AmountChoiceDialog";
+import { merchantKey, suggestSpendingCategory } from "@/lib/spending";
+import { useSpendingMerchants } from "@/hooks/useSpendingMerchants";
 
 type Toast = { id: number; message: string; type: "success" | "error" };
-type PendingExpense = { description: string; category: string; amount: number };
 
 function startOfWeek(date: Date) {
   const result = new Date(date);
@@ -104,7 +98,9 @@ export default function Expenses({ onOpenReport }: { onOpenReport: () => void })
   const { expenses, loading, error } = useExpenses();
   const isOwner = getDeviceLogin()?.role === "owner";
   const bankSync = useBankSync(isOwner);
+  const merchantCategories = useSpendingMerchants(isOwner);
   const { expenses: expenseCategories, expenseAliases } = useCategoryConfig();
+  const bankCategories = [...new Set([...expenseCategories, "Other"])];
   const normalizeCategory = useCallback(
     (value: string) => normalizeConfiguredCategory(normalizeExpenseCategory(value), expenseAliases),
     [expenseAliases],
@@ -113,42 +109,17 @@ export default function Expenses({ onOpenReport }: { onOpenReport: () => void })
     () => expenseCategories.map((categoryName) => ({ label: categoryName, value: categoryName })),
     [expenseCategories],
   );
-  const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("");
-  const {
-    value: amount,
-    setValue: setAmount,
-    formatOnBlur: formatAmountOnBlur,
-    shiftDecimal: shiftAmountDecimal,
-    canShift: canShiftAmount,
-    parsedValue: parsedAmount,
-    ambiguousValues: ambiguousAmountValues,
-  } = useSmartMoneyInput();
-  const [adding, setAdding] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("");
   const [sortMode, setSortMode] = useState<
     "date-desc" | "date-asc" | "price-desc" | "price-asc"
   >("date-desc");
   const [showSort, setShowSort] = useState(false);
   const [visibleWeekCount, setVisibleWeekCount] = useState(1);
-  const [pendingUnusualExpense, setPendingUnusualExpense] = useState<PendingExpense | null>(null);
-  const [pendingDuplicateExpense, setPendingDuplicateExpense] = useState<PendingExpense | null>(null);
-  const [amending, setAmending] = useState<Expense | null>(null);
-  const [amendmentDescription, setAmendmentDescription] = useState("");
-  const {
-    value: amendmentAmount,
-    setValue: setAmendmentAmount,
-    formatOnBlur: formatAmendmentOnBlur,
-    shiftDecimal: shiftAmendmentDecimal,
-    canShift: canShiftAmendment,
-    parsedValue: parsedAmendmentAmount,
-  } = useSmartMoneyInput();
   const [toast, setToast] = useState<Toast | null>(null);
   const [reviewingBankTransaction, setReviewingBankTransaction] = useState<PendingBankTransaction | null>(null);
   const [bankDescription, setBankDescription] = useState("");
   const [bankCategory, setBankCategory] = useState("");
   const [bankDecisionId, setBankDecisionId] = useState<string | null>(null);
-  const [showAmountChoice, setShowAmountChoice] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     return () => {
@@ -230,14 +201,14 @@ export default function Expenses({ onOpenReport }: { onOpenReport: () => void })
 
   function showToast(message: string, type: Toast["type"]) {
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast({ id: Date.now(), message, type });
+    setToast((previous) => ({ id: (previous?.id ?? 0) + 1, message, type }));
     toastTimer.current = setTimeout(() => setToast(null), 2800);
   }
 
   function openBankReview(transaction: PendingBankTransaction) {
     setReviewingBankTransaction(transaction);
     setBankDescription(transaction.description);
-    setBankCategory(expenseCategories[0] ?? "");
+    setBankCategory(suggestSpendingCategory(transaction.description, expenseCategories, normalizeCategory, merchantCategories.get(merchantKey(transaction.description))));
   }
 
   async function handleBankReject(transaction: PendingBankTransaction) {
@@ -256,7 +227,7 @@ export default function Expenses({ onOpenReport }: { onOpenReport: () => void })
   async function handleBankAccept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!reviewingBankTransaction) return;
-    if (!isValidExpenseDescription(bankDescription) || !expenseCategories.includes(bankCategory)) {
+    if (!isValidExpenseDescription(bankDescription) || !bankCategories.includes(bankCategory)) {
       showToast(UI_TEXT.expenses.invalidDescription, "error");
       return;
     }
@@ -271,133 +242,6 @@ export default function Expenses({ onOpenReport }: { onOpenReport: () => void })
     } finally {
       setBankDecisionId(null);
     }
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (!isValidExpenseDescription(description)) {
-      showToast(UI_TEXT.expenses.invalidDescription, "error");
-      return;
-    }
-
-    if (ambiguousAmountValues) {
-      setShowAmountChoice(true);
-      return;
-    }
-
-    prepareExpense(parsedAmount);
-  }
-
-  function prepareExpense(numericAmount: number) {
-
-    if (!isValidExpenseAmount(numericAmount)) {
-      showToast(UI_TEXT.expenses.invalidAmount, "error");
-      return;
-    }
-
-    const candidate = {
-      description: description.trim(),
-      category,
-      amount: numericAmount,
-    };
-
-    const today = new Date();
-    const likelyDuplicate = expenses.some((expense) => {
-      const addedAt = expenseDate(expense);
-      return expense.transactionType !== "amendment"
-        && expense.description.trim().toLocaleLowerCase() === candidate.description.toLocaleLowerCase()
-        && normalizeCategory(expense.category) === normalizeCategory(candidate.category)
-        && Math.round(expense.amount * 100) === Math.round(candidate.amount * 100)
-        && addedAt.getFullYear() === today.getFullYear()
-        && addedAt.getMonth() === today.getMonth()
-        && addedAt.getDate() === today.getDate();
-    });
-
-    if (likelyDuplicate) {
-      setPendingDuplicateExpense(candidate);
-      return;
-    }
-
-    continueExpenseSave(candidate);
-  }
-
-  function continueExpenseSave(candidate: PendingExpense) {
-    setPendingDuplicateExpense(null);
-    if (isExpenseAmountUnusual(candidate.category, candidate.amount)) {
-      setPendingUnusualExpense(candidate);
-      return;
-    }
-
-    saveExpense(candidate.description, candidate.category, candidate.amount);
-  }
-
-  function saveExpense(
-    expenseDescription: string,
-    expenseCategory: string,
-    expenseAmount: number,
-  ) {
-    setAdding(true);
-
-    try {
-      const pendingExpense = createExpense(
-        expenseDescription,
-        expenseCategory,
-        expenseAmount,
-      );
-      setDescription("");
-      setCategory("");
-      setAmount("");
-      setPendingUnusualExpense(null);
-      setPendingDuplicateExpense(null);
-      setAdding(false);
-      showToast(UI_TEXT.expenses.added, "success");
-
-      void pendingExpense.save
-        .catch((saveError) => {
-          console.error("Adding expense failed", saveError);
-          showToast(UI_TEXT.expenses.addFailed, "error");
-        });
-    } catch (inputError) {
-      console.error("Invalid expense", inputError);
-      setAdding(false);
-      showToast(UI_TEXT.expenses.addFailed, "error");
-    }
-  }
-
-  function closeAmendment() {
-    setAmending(null);
-    setAmendmentDescription("");
-    setAmendmentAmount("");
-  }
-
-  function handleAmendment(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (!amending || !isValidExpenseDescription(amendmentDescription)) {
-      showToast(UI_TEXT.expenses.invalidDescription, "error");
-      return;
-    }
-
-    const numericAmount = parsedAmendmentAmount;
-    if (!isValidAmendmentAmount(numericAmount)) {
-      showToast(UI_TEXT.expenses.invalidAmendment, "error");
-      return;
-    }
-
-    const savePromise = createExpenseAmendment(
-      amending.id,
-      amendmentDescription,
-      amending.category,
-      numericAmount,
-    );
-    closeAmendment();
-    showToast(UI_TEXT.expenses.amendmentAdded, "success");
-
-    void savePromise.catch((saveError) => {
-      console.error("Adding expense amendment failed", saveError);
-      showToast(UI_TEXT.expenses.addFailed, "error");
-    });
   }
 
   const currentWeekKey = startOfWeek(new Date()).toISOString().slice(0, 10);
@@ -415,78 +259,7 @@ export default function Expenses({ onOpenReport }: { onOpenReport: () => void })
         </div>
         <button type="button" onClick={onOpenReport} className="flex size-9 shrink-0 items-center justify-center rounded-lg text-rose-700 hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-900" aria-label={UI_TEXT.expenseReport.title} title={UI_TEXT.expenseReport.title}><FiBarChart2 size={19} aria-hidden="true" /></button>
       </div>
-      <form
-          onSubmit={handleSubmit}
-          className="mb-5 space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900"
-        >
-        <div className="grid grid-cols-2 gap-3">
-          <select
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            className="input w-full px-3 py-2"
-            aria-label={UI_TEXT.expenses.category}
-            required
-          >
-            <option value="" disabled className={getDropdownOptionClass(0)}>
-              {UI_TEXT.expenses.category}
-            </option>
-            {expenseCategories.map((expenseCategory, index) => (
-              <option
-                key={expenseCategory}
-                className={getDropdownOptionClass(index + 1)}
-              >
-                {expenseCategory}
-              </option>
-            ))}
-          </select>
-
-          <div className="relative">
-            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center font-semibold text-slate-500">$</span>
-            <input
-              value={amount}
-              onChange={(event) => {
-                if (isValidPriceInput(event.target.value)) setAmount(event.target.value);
-              }}
-              onBlur={formatAmountOnBlur}
-              inputMode="decimal"
-              placeholder="0.00"
-              className="input w-full py-2 pl-7 pr-10"
-              aria-label={UI_TEXT.expenses.amount}
-            />
-            <button
-              type="button"
-              onClick={shiftAmountDecimal}
-              disabled={!canShiftAmount}
-              className="absolute inset-y-1 right-1 flex w-8 items-center justify-center rounded-md text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-30 dark:text-rose-300 dark:hover:bg-rose-900"
-              aria-label={UI_TEXT.expenses.shiftDecimal}
-              title={UI_TEXT.expenses.shiftDecimal}
-            >
-              <FiChevronsRight size={17} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <input
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            maxLength={INPUT_LIMITS.expenseDescription}
-            placeholder={UI_TEXT.expenses.descriptionPlaceholder}
-            className="input min-w-0 flex-1 px-3 py-2.5"
-            autoComplete="off"
-            aria-label={UI_TEXT.expenses.description}
-          />
-          <button
-            type="submit"
-            className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-rose-700 bg-rose-600 text-white shadow-sm transition hover:bg-rose-700 active:scale-95 disabled:opacity-50 dark:border-rose-500 dark:bg-rose-700 dark:hover:bg-rose-600"
-            disabled={adding}
-            aria-label={UI_TEXT.expenses.add}
-            title={UI_TEXT.expenses.add}
-          >
-            <FiPlus size={24} aria-hidden="true" />
-          </button>
-        </div>
-      </form>
+      <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">{UI_TEXT.expenses.bankOnlyEntry}</p>
 
       {isOwner && bankSync.pending.length > 0 && (
         <section className="mb-4 overflow-hidden rounded-xl border border-fuchsia-200 bg-white shadow-sm dark:border-fuchsia-900 dark:bg-slate-900">
@@ -706,15 +479,6 @@ export default function Expenses({ onOpenReport }: { onOpenReport: () => void })
                       <span className={`font-semibold ${expense.amount < 0 ? "text-emerald-700 dark:text-emerald-400" : ""}`}>
                         {formatCurrency(expense.amount)}
                       </span>
-                      {expense.transactionType !== "amendment" && (
-                        <button
-                          type="button"
-                          onClick={() => setAmending(expense)}
-                          className="rounded-lg border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950"
-                        >
-                          {UI_TEXT.expenses.amend}
-                        </button>
-                      )}
                     </div>
                     </div>
                     ))}
@@ -737,20 +501,6 @@ export default function Expenses({ onOpenReport }: { onOpenReport: () => void })
         </button>
       )}
 
-      {showAmountChoice && ambiguousAmountValues && (
-        <AmountChoiceDialog
-          wholeAmount={ambiguousAmountValues.whole}
-          centsAmount={ambiguousAmountValues.cents}
-          tone="rose"
-          onCancel={() => setShowAmountChoice(false)}
-          onChoose={(selectedAmount) => {
-            setAmount(selectedAmount.toFixed(2));
-            setShowAmountChoice(false);
-            prepareExpense(selectedAmount);
-          }}
-        />
-      )}
-
       {reviewingBankTransaction && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 p-3 backdrop-blur-sm sm:items-center" onMouseDown={(event) => { if (event.target === event.currentTarget && !bankDecisionId) setReviewingBankTransaction(null); }}>
           <form onSubmit={(event) => void handleBankAccept(event)} className="w-full max-w-sm space-y-4 rounded-2xl border border-fuchsia-200 bg-white p-5 shadow-2xl dark:border-fuchsia-900 dark:bg-slate-900" role="dialog" aria-modal="true" aria-labelledby="bank-review-title">
@@ -770,7 +520,7 @@ export default function Expenses({ onOpenReport }: { onOpenReport: () => void })
             </label>
             <label className="block text-sm font-semibold">{UI_TEXT.expenses.category}
               <select value={bankCategory} onChange={(event) => setBankCategory(event.target.value)} className="input mt-1 w-full px-3 py-2" disabled={Boolean(bankDecisionId)} required>
-                {expenseCategories.map((option, index) => <option key={option} value={option} className={getDropdownOptionClass(index)}>{option}</option>)}
+                {bankCategories.map((option, index) => <option key={option} value={option} className={getDropdownOptionClass(index)}>{option}</option>)}
               </select>
             </label>
             <div className="grid grid-cols-2 gap-3">
@@ -778,167 +528,6 @@ export default function Expenses({ onOpenReport }: { onOpenReport: () => void })
               <button type="submit" disabled={Boolean(bankDecisionId)} className="rounded-lg bg-fuchsia-600 px-4 py-2 font-semibold text-white transition hover:bg-fuchsia-700 disabled:opacity-50">{bankDecisionId ? UI_TEXT.common.pleaseWait : UI_TEXT.expenses.bankAccept}</button>
             </div>
           </form>
-        </div>
-      )}
-
-      {amending && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
-          <form
-            onSubmit={handleAmendment}
-            className="w-full max-w-sm space-y-4 rounded-2xl border border-rose-200 bg-white p-5 shadow-xl dark:border-rose-800 dark:bg-slate-900"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="amendment-title"
-          >
-            <div>
-              <h2 id="amendment-title" className="text-lg font-bold">
-                {UI_TEXT.expenses.amendmentTitle}
-              </h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                {UI_TEXT.expenses.amendmentFor(amending.description)}
-              </p>
-            </div>
-
-            <label className="block text-sm font-semibold">
-              {UI_TEXT.expenses.amendmentDescription}
-              <input
-                value={amendmentDescription}
-                onChange={(event) => setAmendmentDescription(event.target.value)}
-                maxLength={INPUT_LIMITS.expenseDescription}
-                placeholder={UI_TEXT.expenses.amendmentPlaceholder}
-                className="input mt-1 w-full px-3 py-2"
-                autoFocus
-              />
-            </label>
-
-            <label className="block text-sm font-semibold">
-              {UI_TEXT.expenses.adjustmentAmount}
-              <div className="relative mt-1">
-                <input
-                  value={amendmentAmount}
-                  onChange={(event) => {
-                    if (isValidAmendmentInput(event.target.value)) {
-                      setAmendmentAmount(event.target.value);
-                    }
-                  }}
-                  onBlur={formatAmendmentOnBlur}
-                  inputMode="decimal"
-                  placeholder="-5.00"
-                  className="input w-full py-2 pl-3 pr-11"
-                />
-                <button
-                  type="button"
-                  onClick={shiftAmendmentDecimal}
-                  disabled={!canShiftAmendment}
-                  className="absolute inset-y-1 right-1 flex w-8 items-center justify-center rounded-md text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-30 dark:text-rose-300 dark:hover:bg-rose-900"
-                  aria-label={UI_TEXT.expenses.shiftDecimal}
-                  title={UI_TEXT.expenses.shiftDecimal}
-                >
-                  <FiChevronsRight size={17} aria-hidden="true" />
-                </button>
-              </div>
-              <span className="mt-1 block text-xs font-normal text-slate-500 dark:text-slate-400">
-                {UI_TEXT.expenses.adjustmentHelp}
-              </span>
-            </label>
-
-            <div className="grid grid-cols-2 gap-3">
-              <button type="button" className="btn-secondary" onClick={closeAmendment}>
-                {UI_TEXT.common.close}
-              </button>
-              <button type="submit" className="rounded-lg bg-rose-600 px-4 py-2 font-semibold text-white transition hover:bg-rose-700 active:scale-95">
-                {UI_TEXT.expenses.addAmendment}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {pendingUnusualExpense && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
-          <div
-            className="w-full max-w-sm rounded-2xl border border-amber-300 bg-white p-5 shadow-xl dark:border-amber-800 dark:bg-slate-900"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="unusual-expense-title"
-          >
-            <div className="mb-3 flex items-center gap-2">
-              <span className={`rounded-full px-2 py-1 text-xs font-bold uppercase tracking-wide ${EXPENSE_UNUSUAL_STYLE.badge}`}>
-                {UI_TEXT.expenses.unusual}
-              </span>
-              <h2 id="unusual-expense-title" className="text-lg font-bold">
-                {UI_TEXT.expenses.unusualTitle}
-              </h2>
-            </div>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              {UI_TEXT.expenses.unusualConfirm}
-            </p>
-            <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 font-semibold text-amber-950 dark:bg-amber-950 dark:text-amber-100">
-              {pendingUnusualExpense.category} · {formatCurrency(pendingUnusualExpense.amount)}
-            </p>
-            <div className="mt-5 grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setPendingUnusualExpense(null)}
-              >
-                {UI_TEXT.common.cancel}
-              </button>
-              <button
-                type="button"
-                className="rounded-lg bg-amber-600 px-4 py-2 font-semibold text-white transition hover:bg-amber-700 active:scale-95"
-                onClick={() =>
-                  saveExpense(
-                    pendingUnusualExpense.description,
-                    pendingUnusualExpense.category,
-                    pendingUnusualExpense.amount,
-                  )
-                }
-              >
-                {UI_TEXT.expenses.proceed}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {pendingDuplicateExpense && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
-          <div
-            className="w-full max-w-sm rounded-2xl border border-rose-300 bg-white p-5 shadow-xl dark:border-rose-800 dark:bg-slate-900"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="duplicate-expense-title"
-          >
-            <h2 id="duplicate-expense-title" className="text-lg font-bold">
-              {UI_TEXT.expenses.duplicateTitle}
-            </h2>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-              {UI_TEXT.expenses.duplicateConfirm}
-            </p>
-            <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 dark:bg-rose-950">
-              <p className="font-semibold">{pendingDuplicateExpense.description}</p>
-              <p className="text-sm text-rose-800 dark:text-rose-200">
-                {normalizeCategory(pendingDuplicateExpense.category)} · {formatCurrency(pendingDuplicateExpense.amount)}
-              </p>
-            </div>
-            <div className="mt-5 grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setPendingDuplicateExpense(null)}
-              >
-                {UI_TEXT.common.cancel}
-              </button>
-              <button
-                type="button"
-                className="rounded-lg bg-rose-600 px-4 py-2 font-semibold text-white transition hover:bg-rose-700 active:scale-95"
-                onClick={() => continueExpenseSave(pendingDuplicateExpense)}
-              >
-                {UI_TEXT.expenses.saveAnyway}
-              </button>
-            </div>
-          </div>
         </div>
       )}
 

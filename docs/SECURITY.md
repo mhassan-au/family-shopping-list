@@ -47,6 +47,7 @@
 - Authorized manual bank-sync attempts append a minimal success/failure event to the owner-only `bank_sync_audit` collection. Events contain no bank token or transaction description and cannot be updated or deleted by the app.
 - UP pagination is restricted to the official HTTPS API origin and path, and bank-sync responses cannot be cached.
 - Shared shop and category configuration can be changed only by a manually approved bank-admin device.
+- Westpac import rows, coverage, review decisions, merchant preferences, and spending settings require an approved bank-admin device. Import rows are immutable. The browser parses CSV files locally and writes validated rows instead of uploading the original file.
 - Production responses include clickjacking, MIME-sniffing, referrer, transport, and browser-permission protections.
 - Unknown collections and notification requests are denied.
 - Forecast collections require the owner `bank_admin_devices` boundary. One-off entries, bounded non-zero signed adjustments, single-occurrence exclusions, and audit events are immutable. Approved owner devices can delete individual inactive recurring schedules. Transaction selections and manual daily-total locks are audited, and source Expenses remain immutable.
@@ -55,9 +56,8 @@
 - Improvement Log records require the owner `bank_admin_devices` boundary. Only unreviewed Inbox entries may be edited or deleted; completed/archived history is immutable and requires a resolution summary.
 - Shopping documents have an allowed-field list and size/range validation.
 - Shopping price-history reads and validated writes require an approved device; app-side deletion is denied.
-- Expense reads and append-only writes require an approved authenticated UID.
+- Expense reads require an approved authenticated UID. Creation requires an owner device and a matching pending Up row plus a linked acceptance in the same batch.
 - Expense documents have an allowed-field list, bounded category text, and amount validation; shared category choices are managed separately so historical names remain valid.
-- Shopping transfers create the validated expense and delete completed items atomically in one approved-device batch.
 - Client inputs are validated again immediately before Firestore writes.
 - Price input accepts digits, one decimal point, and at most two decimals.
 

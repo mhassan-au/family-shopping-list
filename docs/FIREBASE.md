@@ -109,7 +109,7 @@ Created by the app for approved devices. Each record contains:
 
 Expense categories are loaded from `app_config/categories`. The defaults remain in `lib/config.ts` and are used automatically until the shared configuration document is created. Rules validate category text rather than maintaining a hard-coded allow-list.
 
-Expense documents are append-only: Firestore Rules deny updates and deletes. A correction creates a new `amendment` document linked to the original expense. Negative amendments reduce the total and positive amendments increase it.
+Expense documents are append-only: Firestore Rules deny updates and deletes. Historical amendments still apply. New expense documents require atomic acceptance of a pending Up transaction.
 
 The app sets `unusual` when a new expense exceeds its category threshold in `lib/config.ts`. This stored boolean supports future unusual-expense reports without changing immutable historical transactions.
 
@@ -126,6 +126,14 @@ Created when the owner first adds or renames a category in the Admin dashboard. 
 - `updatedBy`, `updatedAt`, and `updatedAtMs`: audit metadata
 
 The Admin settings icon is shown only in the shopping header when the locally saved household role is `owner`. All approved devices can read this shared configuration, but Rules require the device UID to have an approved `bank_admin_devices/{uid}` document before it can create or update the configuration. Configuration deletion remains denied.
+
+### Actual spending
+
+The CSV importer supports different bank accounts and credit cards through the same column mapping flow. Existing collection names and row IDs are retained for compatibility. New and previously unreviewed CSV rows wait for Accept or Reject. Only accepted spending or refund rows affect budgets. Rejected rows retain an immutable decision and their original import identity so uploading them again does not requeue them.
+
+Owner devices can read and create immutable `westpac_rows`. Each row has an account label, transaction date, description, and signed cents (positive for debits). IDs are derived from the account and mapped bank transaction ID, or from a fingerprint and occurrence ordinal for complete ID-less exports. Import transactions check document existence before writing. `westpac_coverage` stores owner-confirmed complete date ranges after all valid rows save. The column mapping is stored in this browser.
+
+`spending_reviews`, `spending_merchants`, and `spending_settings` store treatment, exact merchant category preferences, and fortnight settings under the owner device boundary. Actual spending combines these records with the existing expense ledger and its amendments. New Up acceptances store the original bank date in `sourceOccurredAtMs`. Older acceptances use their saved ledger date. Spending classifications and budgets apply to the Actual spending view.
 
 ### Forecast collections
 

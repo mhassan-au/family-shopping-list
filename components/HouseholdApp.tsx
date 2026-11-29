@@ -5,6 +5,7 @@ import { FiClipboard, FiCreditCard, FiDollarSign, FiGift, FiLogOut, FiMenu, FiSe
 import ShoppingList from "./ShoppingList";
 import Expenses from "./Expenses";
 import ExpenseReport from "./ExpenseReport";
+import ActualSpending from "./ActualSpending";
 import AdminDashboard from "./AdminDashboard";
 import Forecast from "./Forecast";
 import PersonalLoans from "./PersonalLoans";
@@ -14,7 +15,7 @@ import { UI_TEXT } from "@/lib/uiText";
 import { clearDeviceLogin, getDeviceLogin } from "@/lib/device";
 import { CategoryConfigProvider } from "@/hooks/useCategoryConfig";
 
-type AppSection = "shopping" | "expenses" | "expense-report" | "forecast" | "admin" | "loans" | "improvement-log" | "wishes";
+type AppSection = "shopping" | "expenses" | "expense-report" | "forecast" | "admin" | "loans" | "improvement-log" | "wishes" | "actual-spending";
 
 function subscribeToLogin(callback: () => void) {
   window.addEventListener("storage", callback);
@@ -114,8 +115,12 @@ export default function HouseholdApp() {
       <div>
         {section === "shopping" && <ShoppingList />}
         {section === "expenses" && (
-          <Expenses onOpenReport={() => setSection("expense-report")} />
+          <>
+            {isOwner && <div className="mx-auto max-w-md px-4 pt-3"><button type="button" className="rounded-lg border px-3 py-2 font-semibold" onClick={() => setSection("actual-spending")}>{UI_TEXT.spending.title}</button></div>}
+            <Expenses onOpenReport={() => setSection("expense-report")} />
+          </>
         )}
+        {section === "actual-spending" && isOwner && <ActualSpending onBack={() => setSection("expenses")} />}
         {section === "expense-report" && (
           <ExpenseReport onClose={() => setSection("expenses")} />
         )}
@@ -170,7 +175,7 @@ export default function HouseholdApp() {
             onClick={() => setSection("shopping")}
           />
           <NavButton
-            active={section === "expenses" || section === "expense-report"}
+            active={section === "expenses" || section === "expense-report" || section === "actual-spending"}
             activeTheme="rose"
             label={UI_TEXT.navigation.expenses}
             icon={<FiDollarSign size={20} />}

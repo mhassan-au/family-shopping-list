@@ -87,7 +87,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'description', 'category', 'amount', 'createdAt', 'createdAtMs',
           'createdBy', 'transactionType', 'amendsExpenseId', 'unusual', 'source',
-          'sourceTransactionId', 'sourceAccount'
+          'sourceTransactionId', 'sourceAccount', 'sourceOccurredAtMs'
         ])
         && data.keys().hasAll([
           'description', 'category', 'amount', 'createdAt', 'createdAtMs',
@@ -108,14 +108,28 @@ service cloud.firestore {
           ? validText(data.sourceTransactionId, 128)
           : !('sourceTransactionId' in data))
         && (!('sourceAccount' in data) || data.sourceAccount in ['peu', 'shamir'])
+        && (!( 'sourceOccurredAtMs' in data) || (data.source == 'up-bank'
+          && bankAdminDevice() && data.sourceOccurredAtMs is int
+          && data.sourceOccurredAtMs >= 0 && data.sourceOccurredAtMs <= request.time.toMillis()))
         && data.transactionType in ['expense', 'amendment']
         && (data.transactionType == 'expense'
           ? data.amount > 0 && !('amendsExpenseId' in data)
           : validText(data.amendsExpenseId, 128));
     }
+    function acceptsPendingUpExpense(expenseId, data) {
+      let pendingId = 'sourceAccount' in data ? data.sourceAccount + '__' + data.sourceTransactionId : data.sourceTransactionId;
+      let pending = /databases/$(database)/documents/pending_bank_transactions/$(pendingId);
+      let processed = /databases/$(database)/documents/processed_bank_transactions/$(pendingId);
+      return exists(pending) && get(pending).data.amount == data.amount
+        && !existsAfter(pending) && !exists(processed)
+        && getAfter(processed).data.decision == 'accepted'
+        && getAfter(processed).data.expenseId == expenseId;
+    }
     match /expenses/{expenseId} {
       allow read: if approvedDevice();
-      allow create: if approvedDevice() && validExpense();
+      allow create: if bankAdminDevice() && validExpense()
+        && request.resource.data.source == 'up-bank' && request.resource.data.transactionType == 'expense'
+        && acceptsPendingUpExpense(expenseId, request.resource.data);
       allow update, delete: if false;
     }
     function validPendingBankTransaction() {
@@ -580,6 +594,68 @@ service cloud.firestore {
     // The removed notification feature cannot consume Firestore quota.
     match /notification_requests/{requestId} {
       allow read, write: if false;
+    }
+    match /westpac_rows/{rowId} {
+      allow read: if bankAdminDevice();
+      allow create: if bankAdminDevice() && rowId.matches('^[a-f0-9]{64}$')
+        && request.resource.data.keys().hasOnly(['account', 'date', 'description', 'cents'])
+        && validText(request.resource.data.account, 40)
+        && validDateKey(request.resource.data.date)
+        && validText(request.resource.data.description, 160)
+        && request.resource.data.cents is int
+        && request.resource.data.cents != 0
+        && request.resource.data.cents >= -999999999 && request.resource.data.cents <= 999999999;
+      allow update, delete: if false;
+    }
+    match /westpac_coverage/{coverageId} {
+      allow read: if bankAdminDevice();
+      allow create: if bankAdminDevice() && coverageId.matches('^[a-f0-9]{64}$')
+        && request.resource.data.keys().hasOnly(['account', 'start', 'end'])
+        && validText(request.resource.data.account, 40)
+        && validDateKey(request.resource.data.start) && validDateKey(request.resource.data.end)
+        && request.resource.data.start <= request.resource.data.end;
+      allow update: if bankAdminDevice() && request.resource.data == resource.data;
+      allow delete: if false;
+    }
+    function validSpendingReview(data) {
+      return data.kind in ['spending', 'refund', 'transfer', 'repayment', 'duplicate', 'other', 'rejected']
+        && validOptionalText(data.category, 40)
+        && (!(data.kind in ['spending', 'refund']) || validText(data.category, 40));
+    }
+    match /spending_reviews/{reviewId} {
+      allow read: if bankAdminDevice();
+      allow create: if bankAdminDevice() && validText(reviewId, 180)
+        && request.resource.data.keys().hasOnly(['kind', 'category'])
+        && validSpendingReview(request.resource.data)
+        && (request.resource.data.kind != 'rejected'
+          || (reviewId.matches('^westpac-[a-f0-9]{64}$') && request.resource.data.category == ''));
+      allow update: if bankAdminDevice() && validText(reviewId, 180)
+        && request.resource.data.keys().hasOnly(['kind', 'category'])
+        && resource.data.kind != 'rejected' && request.resource.data.kind != 'rejected'
+        && validSpendingReview(request.resource.data);
+      allow delete: if false;
+    }
+    match /spending_merchants/{merchantId} {
+      allow read: if bankAdminDevice();
+      allow create, update: if bankAdminDevice() && merchantId.matches('^[a-f0-9]{64}$')
+        && request.resource.data.keys().hasOnly(['kind', 'category', 'merchant'])
+        && request.resource.data.kind == 'spending'
+        && validText(request.resource.data.merchant, 160)
+        && validSpendingReview(request.resource.data);
+      allow delete: if false;
+    }
+    match /spending_settings/{settingId} {
+      allow read: if bankAdminDevice();
+      allow create, update: if bankAdminDevice() && (
+        (settingId == 'payday' && request.resource.data.keys().hasOnly(['date'])
+          && validDateKey(request.resource.data.date))
+        || (settingId.matches('^budget-.+$')
+          && request.resource.data.keys().hasOnly(['category', 'cents'])
+          && validText(request.resource.data.category, 40)
+          && request.resource.data.cents is int
+          && request.resource.data.cents >= 0 && request.resource.data.cents <= 999999999)
+      );
+      allow delete: if false;
     }
     match /{document=**} {
       allow read, write: if false;

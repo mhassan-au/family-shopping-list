@@ -25,6 +25,7 @@
 | `components/ImprovementLog.tsx` | Owner-only current/history backlog with lifecycle controls, pagination, and permanent resolution summaries |
 | `hooks/useImprovementLog.ts` | Live owner-only Improvement Log listener |
 | `lib/improvementLogStore.ts` | Improvement Log creation, inbox editing/removal, lifecycle, and resolution writes |
+| `components/ActualSpending.tsx` | Owner spending review and payday budgets using the existing expense ledger and a separate Westpac import ledger |
 | `hooks/useForecast.ts` | Live Forecast schedules, months, overrides, one-offs, audit, and immutable Expenses aggregation |
 | `lib/forecastStore.ts` | Atomic Forecast writes paired with append-only audit events |
 | `lib/forecast.ts` | Daily projection and recurring occurrence calculations |
@@ -79,7 +80,7 @@ The current default is selected in `components/ShoppingList.tsx` from the locall
 
 ## Data ownership
 
-The current shopping list uses one household-wide top-level `shopping_items` collection. Approved devices share the same list. Expenses use a top-level `expenses` collection and keep unaggregated records so reports can calculate day, week, month, and year totals directly. Expense records cannot be updated or deleted; corrections are separate amendment transactions linked to the original. The expense form warns when description, category, and amount match another transaction from the same local calendar day, but the user may deliberately save it. If multi-household support is ever required, move both collections under `families/{familyCode}` and update queries and Rules together.
+The current shopping list uses one household-wide top-level `shopping_items` collection. Approved devices share the same list. Expenses use a top-level `expenses` collection and keep unaggregated records so reports can calculate day, week, month, and year totals directly. Expense records and historical amendments remain readable. New expense documents come from Up acceptance, and CSV decisions are stored separately. If multi-household support is ever required, move both collections under `families/{familyCode}` and update queries and Rules together.
 
 The `shopping_price_history` collection keeps the latest non-zero unit price under an encoded, case-insensitive item-name key. Adding a matching item copies that value to `expectedUnitPrice` for display only; the value is not treated as an actual purchase price or included in totals.
 
@@ -89,7 +90,7 @@ Each configuration array also controls display order. Admin drag-and-drop and mo
 
 Shopping duplicate detection checks active items only. A completed item may be added again while it remains in the completed list, but another active item with the same case-insensitive name is still blocked.
 
-The completed-items popup has two separate flows. **Clear completed** deletes only shopping items. **Transfer to Expenses & Clear** uses one Firestore batch to create a `Grocery` expense with `source: shopping-transfer` and delete the completed items atomically. The expense list displays this source with an Auto added tag.
+The completed-items popup clears shopping items. Historical shopping-transfer expenses retain their Auto added label.
 
 UP Bank sync is deliberately manual and separate for Peu and Shamir. The browser sends its Firebase ID token and selected account key to a server-only route; the route verifies the token and confirms that the matching `bank_admin_devices/{uid}` document is approved before selecting that account's server-only token. Every UP pagination link is revalidated against the official HTTPS API origin and path before the server follows it. Each account has an independent checkpoint. Later syncs query from 48 hours before that checkpoint so late settlement is not missed, while account-key-plus-transaction-ID deduplication prevents repeat review. Both HELD and SETTLED outgoing AUD purchases enter the pending queue, except descriptions that identify transfers, Afterpay, Zip, BPAY/bill payments, credit-card payments, or payments to another account. All available UP description fields participate in this exclusion. An existing pending item is refreshed when its bank status or amount changes. Accepting atomically creates an immutable expense, records the account and external transaction as processed, and removes it from the queue. Rejecting records the same identity and removes it without creating an expense. Each authorized sync attempt appends a success or failure event to `bank_sync_audit`; Settings shows that permanent history without transaction details.
 

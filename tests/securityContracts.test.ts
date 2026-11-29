@@ -23,6 +23,15 @@ test("expense history remains append-only", () => {
   assert.match(ruleBlock("expenses/{expenseId}"), /allow update, delete: if false/);
 });
 
+test("spending records are owner-only and Westpac rows are immutable", () => {
+  for (const path of ["westpac_rows/{rowId}", "westpac_coverage/{coverageId}", "spending_reviews/{reviewId}", "spending_merchants/{merchantId}", "spending_settings/{settingId}"]) {
+    const block = ruleBlock(path);
+    assert.match(block, /allow read: if bankAdminDevice\(\)/);
+    assert.match(block, /allow create(?:, update)?: if bankAdminDevice\(\)/);
+  }
+  assert.match(ruleBlock("westpac_rows/{rowId}"), /allow update, delete: if false/);
+});
+
 test("shared category writes require the owner bank-admin boundary", () => {
   const block = ruleBlock("app_config/categories");
   assert.match(block, /allow read: if approvedDevice\(\)/);
