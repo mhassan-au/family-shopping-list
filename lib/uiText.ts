@@ -264,6 +264,7 @@ export const UI_TEXT = {
     accountHint: "Include the bank and a nickname, such as Westpac Everyday or ANZ Visa. Use the same label on later imports.",
     newAccount: "New account or card",
     mapping: "Column mapping",
+    detectedIdless: "Bank export columns detected. Transaction ID is set to None.",
     date: "Date",
     description: "Description",
     amount: "Amount",

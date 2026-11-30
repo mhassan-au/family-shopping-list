@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { UI_TEXT } from "@/lib/uiText";
-import { dateKey, localDate, parseImport, readCsv, type Mapping } from "@/lib/spending";
+import { dateKey, detectBankExportMapping, localDate, parseImport, readCsv, type Mapping } from "@/lib/spending";
 import { prepareWestpac, saveWestpac } from "@/lib/spendingStore";
 import type { Expense } from "@/lib/types";
 
@@ -31,6 +31,7 @@ export default function WestpacImport({ accounts, expenses }: { accounts: string
   const [complete, setComplete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
+  const [detected, setDetected] = useState(false);
   const account = (accountChoice || newAccount).trim().replace(/\s+/g, " ").toLowerCase();
   const { mapping, header } = state;
   const width = records.reduce((max, row) => Math.max(max, row.length), 0);
@@ -50,12 +51,22 @@ export default function WestpacImport({ accounts, expenses }: { accounts: string
     setRecords([]);
     setResult("");
     setComplete(false);
+    setDetected(false);
+    setStart("");
+    setEnd("");
     if (!file) return;
     setBusy(true);
     try {
       if (file.size > 2_000_000) throw new Error();
       const rows = readCsv(await file.text());
       if (!rows.length || rows.length > 5001 || rows.some((row) => row.length > 80)) throw new Error();
+      const detectedMapping = detectBankExportMapping(rows);
+      if (detectedMapping) {
+        setState({ mapping: detectedMapping, header: true });
+        setDetected(true);
+      } else {
+        setState(remembered());
+      }
       setRecords(rows);
     } catch {
       setResult(copy.csvError);
@@ -94,6 +105,7 @@ export default function WestpacImport({ accounts, expenses }: { accounts: string
       <label className="block">{copy.selectFile}<input className="block w-full" type="file" accept=".csv,text/csv" onChange={(event) => void selectFile(event.target.files?.[0])} /></label>
       {!!records.length && <>
         <h4 className="font-semibold">{copy.mapping}</h4>
+        {detected && <p className="text-sm">{copy.detectedIdless}</p>}
         <label className="block"><input type="checkbox" checked={header} onChange={(event) => setState({ mapping, header: event.target.checked })} /> {copy.firstRowHeader}</label>
         {[...fields, "credit" as const].map((field) => <label key={field} className="block">{field === "externalId" ? copy.transactionId : field === "amount" ? copy.debitColumn : field === "credit" ? copy.creditColumn : copy[field]}
           <select className="input w-full" value={mapping[field] ?? -1} onChange={(event) => setState({ header, mapping: { ...mapping, [field]: Number(event.target.value) } })}>

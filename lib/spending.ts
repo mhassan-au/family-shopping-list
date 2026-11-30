@@ -6,6 +6,23 @@ export type Review = { kind: ReviewKind; category: string };
 export type Coverage = { account: string; start: string; end: string };
 type ImportError = "date" | "description" | "amount" | "externalId";
 
+export function detectBankExportMapping(records: string[][]): Mapping | null {
+  const headings = records[0]?.map((value) => value.trim().toLowerCase()) ?? [];
+  const expected = ["bank account", "date", "narrative", "debit amount", "credit amount", "balance", "categories", "serial"];
+  if (headings.length !== expected.length || expected.some((heading) => headings.filter((value) => value === heading).length !== 1)) return null;
+  const date = headings.indexOf("date");
+  if (!records.slice(1).some((row) => dateKey(row[date] ?? "", "DMY"))) return null;
+  return {
+    date,
+    description: headings.indexOf("narrative"),
+    amount: headings.indexOf("debit amount"),
+    credit: headings.indexOf("credit amount"),
+    externalId: -1,
+    layout: "DMY",
+    debitNegative: false,
+  };
+}
+
 export function readCsv(input: string): string[][] {
   const records: string[][] = [];
   let row: string[] = [], field = "", quoted = false, closed = false;

@@ -2,6 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { coversPeriod, fortnight, importIdentities, parseImport, possibleTransferIds, readCsv, reviewHint, spendingCents, type ImportedRow, type Mapping } from "../lib/spending";
 import { suggestCsvReview, suggestSpendingCategory } from "../lib/spending";
+import { detectBankExportMapping } from "../lib/spending";
+
+test("verified export headers map separate amounts and ignore account, balance and serial fields", () => {
+  const records = readCsv("Bank Account,Date,Narrative,Debit Amount,Credit Amount,Balance,Categories,Serial\nTest account,30/11/2026,Groceries,30,,100,Groceries,\nTest account,30/11/2026,Groceries,30,,70,Groceries,\nTest account,30/11/2026,Refund,,10,80,,");
+  const mapping = detectBankExportMapping(records);
+  assert.ok(mapping);
+  assert.equal(mapping.externalId, -1);
+  const rows = parseImport(records, mapping, true).flatMap(({ row }) => row ? [row] : []);
+  assert.deepEqual(rows.map((row) => row.cents), [3000, 3000, -1000]);
+  assert.equal(new Set(importIdentities("test", rows)).size, 3);
+  assert.equal(detectBankExportMapping([["date", "description", "amount"], ...records.slice(1)]), null);
+});
 
 test("category suggestions prioritize remembered choices, then merchant rules, then Other", () => {
   const categories = ["Grocery", "Petrol", "Takeaway", "Toy", "Other"];
