@@ -1,5 +1,25 @@
 # Operations and troubleshooting
 
+## One-time expense reset
+
+`scripts/purge-expenses.mjs` clears every document in `expenses` and `westpac_rows`, along with linked `spending_reviews` and the daily-expense actions in `forecast_audit`. This includes December records. It preserves pending Up rows, processed Up markers, bank-sync audits, Forecast schedules, and opening balances. CSV files can recreate deleted rows, so import only the dates you want in the fresh ledger.
+
+Back up the affected collections before applying. Pause imports and review writes during the reset. In PowerShell, sign into Google Cloud with an administrator account, then obtain a short-lived token without printing it:
+
+```powershell
+$env:FIRESTORE_PURGE_TOKEN = (gcloud auth print-access-token)
+node scripts/purge-expenses.mjs YOUR_PROJECT_ID
+```
+
+Verify the project ID and counts. To apply, copy the dry-run digest exactly:
+
+```powershell
+node scripts/purge-expenses.mjs YOUR_PROJECT_ID --apply REVIEWED_DIGEST
+Remove-Item Env:FIRESTORE_PURGE_TOKEN
+```
+
+The script refuses a changed plan. It deletes in atomic batches with document-version checks and verifies the remaining counts. If a batch fails, run a new dry run to assess what remains before retrying.
+
 Verify Forecast reconciliation on the test branch with synthetic accepted Up and CSV rows. Set a payday in Actual spending. In **Settings → Forecast schedules → Expenses**, choose **Variable budget** and pair a schedule with its category, or choose **Fixed bill** and enter distinctive text from its bank description. Check that a matched bill appears once at the actual value and date and that accepted spending reduces the remaining budget reserve. Publish the updated Rules to the test project before checking these settings.
 
 Publish the updated Firestore Rules before releasing the Actual spending UI and its Up acceptance change. In an isolated test project, use synthetic transactions to verify that a repeat or overlapping export reports existing rows, that contributor devices cannot access the new collections, and that the Up Accept/Reject workflow still saves and deduplicates correctly. In **Expenses → Actual spending**, set a known payday and enter budgets for the categories you want to track. Use a consistent bank or card label and mapping. For an export without transaction IDs, select a complete inclusive date range. Map a signed amount column or separate debit and credit columns. Accept or reject queued rows after import. Coverage is recorded only for complete imports with zero invalid rows.

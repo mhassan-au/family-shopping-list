@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
 import { collection, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, writeBatch } from "firebase/firestore";
@@ -91,6 +93,24 @@ try {
   assert.equal((await getDoc(expense)).data().sourceOccurredAtMs, timestamp - 60000);
   assert.equal((await getDoc(processed)).data().decision, "accepted");
   assert.equal((await getDoc(pending)).exists(), false);
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    const expenseAudit = doc(db, "forecast_audit", "synthetic-expense-adjustment");
+    const unrelatedAudit = doc(db, "forecast_audit", "synthetic-opening-balance");
+    await setDoc(expenseAudit, { action: "daily_expense_adjusted" });
+    await setDoc(unrelatedAudit, { action: "opening_balance_changed" });
+    const run = (...args) => promisify(execFile)(process.execPath, ["scripts/purge-expenses.mjs", projectId, ...args]);
+    const dryRun = JSON.parse((await run()).stdout);
+    assert.deepEqual(dryRun.counts, { expenses: 1, westpac_rows: 4, spending_reviews: 2, forecast_audit: 1 });
+    assert.equal((await getDoc(expenseAudit)).exists(), true);
+    await assert.rejects(run("--apply", "0".repeat(64)));
+    assert.equal((await getDoc(expenseAudit)).exists(), true);
+    await run("--apply", dryRun.digest);
+    assert.equal((await getDoc(expenseAudit)).exists(), false);
+    assert.equal((await getDoc(unrelatedAudit)).exists(), true);
+    assert.equal((await getDoc(doc(db, "processed_bank_transactions", processed.id))).exists(), true);
+    assert.equal((await getDocs(collection(db, "expenses"))).size, 0);
+  });
   console.log("Synthetic spending import and Up acceptance Rules checks passed.");
 } finally {
   await env.cleanup();
