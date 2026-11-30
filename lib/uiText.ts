@@ -64,6 +64,7 @@ export const UI_TEXT = {
     closeMenu: "Close menu",
   },
   forecast: {
+    dateBeforeStart: "Choose a Forecast date on or after 1 December 2026.",
     reconciliationUnavailable: "Bank reconciliation data could not be loaded.",
     reconciliationLoading: "Loading bank reconciliation…",
     ambiguousBillMatches: (count: number) => `${count} expected bills have ambiguous payment matches. Review the schedule’s merchant text and exclude a paid occurrence if needed.`,

@@ -17,13 +17,15 @@ export function reconcileScheduleExpenses(input: {
   start: string;
   end: string;
   today: string;
+  baseline?: string;
   payday: string | null;
   normalizeCategory: (category: string) => string;
 }) {
   const { schedules, plans, actual, excluded, start, end, today, payday, normalizeCategory } = input;
   const budgetStart = payday ? fortnight(payday, start).start : start;
   const budgetEnd = payday ? fortnight(payday, end).end : end;
-  const from = shiftDate(budgetStart, -6);
+  const matchStart = shiftDate(budgetStart, -6);
+  const from = input.baseline && input.baseline > matchStart ? input.baseline : matchStart;
   const through = shiftDate(budgetEnd, 6);
   const payments = actual.filter((row) => row.date >= from && row.date <= through && row.date <= today);
   const entries = schedules.flatMap((schedule) => scheduleOccurrencesBetween(schedule, from, through))

@@ -46,6 +46,17 @@ test("a fixed payment can match across a calendar month boundary", () => {
   assert.equal(result.paidCents, 102000);
 });
 
+test("a fresh December opening ignores November payments and budget occurrences", () => {
+  const lateNovemberBudget = { ...schedules[1], firstDate: "2026-11-30", frequency: "monthly" as const };
+  const decemberBill = { ...schedules[0], firstDate: "2026-12-01" };
+  const result = reconcileScheduleExpenses({
+    ...input, schedules: [decemberBill, lateNovemberBudget], baseline: "2026-12-01", start: "2026-12-01",
+    end: "2026-12-02", today: "2026-12-01", actual: [mortgage, groceries],
+  });
+  assert.deepEqual(result.entries.map((row) => row.scheduleId), ["bill"]);
+  assert.equal(result.paidCents, 0);
+});
+
 test("an unconfigured schedule keeps its planned payment even when the description matches", () => {
   const result = reconcileScheduleExpenses({ ...input, plans: new Map(), actual: [{ ...mortgage, description: "Mortgage" }] });
   assert.equal(result.entries.some((row) => row.scheduleId === "bill"), true);
