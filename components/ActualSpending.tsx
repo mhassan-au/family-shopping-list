@@ -167,7 +167,7 @@ export default function ActualSpending({ onBack }: { onBack: () => void }) {
   }
   const suggestion = editing && (editing.review ?? suggestReview(editing));
 
-  return <main className="mx-auto max-w-md space-y-4 p-4">
+  return <main className="mx-auto max-w-md space-y-4 px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))]">
     <header className="flex items-center justify-between"><h2 className="text-xl font-bold">{copy.title}</h2><button onClick={onBack}>{UI_TEXT.common.back}</button></header>
     {!loaded && <p role="status">{permissionDenied ? copy.accessDenied : sources.some((state) => state.error) ? copy.error : UI_TEXT.common.pleaseWait}</p>}
     <button className="rounded bg-blue-700 px-3 py-2 text-white" aria-expanded={showImport} onClick={() => setShowImport(!showImport)}>{copy.importAction}</button>
