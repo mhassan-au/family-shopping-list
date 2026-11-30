@@ -259,6 +259,8 @@ export const UI_TEXT = {
   spending: {
     title: "Actual spending",
     importAction: "Import bank or card CSV",
+    accessDenied: "Firebase denied access to spending data. Check that this project has the updated Firestore Rules and that this device has owner approval.",
+    previewOnlyUnavailable: "You can preview a CSV here. Saving becomes available when spending data loads.",
     selectFile: "Select CSV",
     account: "Bank account or credit card",
     accountHint: "Include the bank and a nickname, such as Westpac Everyday or ANZ Visa. Use the same label on later imports.",

@@ -103,6 +103,7 @@ export default function ActualSpending({ onBack }: { onBack: () => void }) {
   const categories = [...new Set([...config.expenses, ...budgets.keys(), ...totals.keys()])].filter(Boolean);
   const sources = [westpac, coverage, reviews, merchants, settings, ledger, plans, schedules];
   const loaded = sources.every((state) => !state.loading && !state.error);
+  const permissionDenied = [westpac, coverage, reviews, merchants, settings, plans].some((state) => state.errorCode === "permission-denied");
   const visible = (onlyReview ? reviewRows : inPeriod).filter((row) => source === "all" || source === row.source);
 
   async function savePayday(event: FormEvent<HTMLFormElement>) {
@@ -168,10 +169,10 @@ export default function ActualSpending({ onBack }: { onBack: () => void }) {
 
   return <main className="mx-auto max-w-md space-y-4 p-4">
     <header className="flex items-center justify-between"><h2 className="text-xl font-bold">{copy.title}</h2><button onClick={onBack}>{UI_TEXT.common.back}</button></header>
-    {!loaded && <p role="status">{sources.some((state) => state.error) ? copy.error : UI_TEXT.common.pleaseWait}</p>}
+    {!loaded && <p role="status">{permissionDenied ? copy.accessDenied : sources.some((state) => state.error) ? copy.error : UI_TEXT.common.pleaseWait}</p>}
+    <button className="rounded bg-blue-700 px-3 py-2 text-white" aria-expanded={showImport} onClick={() => setShowImport(!showImport)}>{copy.importAction}</button>
+    {showImport && <WestpacImport accounts={accountNames} expenses={ledger.expenses} canWrite={loaded} />}
     {loaded && <>
-      <button className="rounded bg-blue-700 px-3 py-2 text-white" aria-expanded={showImport} onClick={() => setShowImport(!showImport)}>{copy.importAction}</button>
-      {showImport && <WestpacImport accounts={accountNames} expenses={ledger.expenses} />}
       {!!pendingCsv.length && <section className="space-y-2 rounded-xl border p-3">
         <h3 className="font-semibold">{copy.pendingCsv} ({pendingCsv.length})</h3>
         <p className="text-sm">{copy.pendingCoverage(pendingCsv.length)}</p>

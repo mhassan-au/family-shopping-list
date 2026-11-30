@@ -21,7 +21,7 @@ function remembered() {
   return { mapping: initial, header: true };
 }
 
-export default function WestpacImport({ accounts, expenses }: { accounts: string[]; expenses: Expense[] }) {
+export default function WestpacImport({ accounts, expenses, canWrite }: { accounts: string[]; expenses: Expense[]; canWrite: boolean }) {
   const [state, setState] = useState(remembered);
   const [records, setRecords] = useState<string[][]>([]);
   const [accountChoice, setAccountChoice] = useState(accounts[0] ?? "");
@@ -45,7 +45,7 @@ export default function WestpacImport({ accounts, expenses }: { accounts: string
   const manual = new Set(expenses.filter((expense) => !expense.source && expense.transactionType === "expense").map((expense) => `${localDate(new Date(expense.createdAtMs))}:${Math.round(expense.amount * 100)}`));
   const manualMatches = valid.filter((row) => manual.has(`${row.date}:${row.cents}`)).length;
   const idless = valid.some((row) => !row.externalId);
-  const canSave = mapped && account.length > 0 && account.length <= 40 && (!idless || complete) && (!complete || rangeValid) && (valid.length > 0 || (complete && parsed.length === 0));
+  const canSave = canWrite && mapped && account.length > 0 && account.length <= 40 && (!idless || complete) && (!complete || rangeValid) && (valid.length > 0 || (complete && parsed.length === 0));
 
   async function selectFile(file?: File) {
     setRecords([]);
@@ -93,6 +93,7 @@ export default function WestpacImport({ accounts, expenses }: { accounts: string
 
   return <section className="space-y-3 rounded-xl border p-3">
     <h3 className="font-semibold">{copy.importAction}</h3>
+    {!canWrite && <p className="text-sm">{copy.previewOnlyUnavailable}</p>}
     <fieldset disabled={busy} className="space-y-3">
       <label className="block">{copy.account}
         <select className="input w-full" value={accountChoice} onChange={(event) => setAccountChoice(event.target.value)}>
