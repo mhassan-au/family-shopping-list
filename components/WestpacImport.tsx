@@ -26,8 +26,8 @@ export default function WestpacImport({ accounts, expenses, canWrite }: { accoun
   const [records, setRecords] = useState<string[][]>([]);
   const [accountChoice, setAccountChoice] = useState(accounts[0] ?? "");
   const [newAccount, setNewAccount] = useState("");
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
+  const [startOverride, setStart] = useState<string | null>(null);
+  const [endOverride, setEnd] = useState<string | null>(null);
   const [complete, setComplete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
@@ -40,20 +40,31 @@ export default function WestpacImport({ accounts, expenses, canWrite }: { accoun
   const mapped = indexes.every((index) => index >= 0 && index < width) && new Set(indexes).size === indexes.length;
   const parsed = mapped ? parseImport(records, mapping, header) : [];
   const valid = parsed.flatMap(({ row }) => row ? [row] : []);
+  const dates = valid.map((row) => row.date).sort();
+  const start = startOverride ?? dates[0] ?? "";
+  const end = endOverride ?? dates.at(-1) ?? "";
   const errors = parsed.flatMap(({ line, error }) => error ? [copy.rowError(line, copy.fields[error])] : []);
   const rangeValid = Boolean(dateKey(start) && dateKey(end) && start <= end && end <= localDate(new Date()) && valid.every((row) => row.date >= start && row.date <= end));
   const manual = new Set(expenses.filter((expense) => !expense.source && expense.transactionType === "expense").map((expense) => `${localDate(new Date(expense.createdAtMs))}:${Math.round(expense.amount * 100)}`));
   const manualMatches = valid.filter((row) => manual.has(`${row.date}:${row.cents}`)).length;
   const idless = valid.some((row) => !row.externalId);
-  const canSave = canWrite && mapped && account.length > 0 && account.length <= 40 && (!idless || complete) && (!complete || rangeValid) && (valid.length > 0 || (complete && parsed.length === 0));
+  const blockers = [
+    !canWrite && copy.importAccessBlocked,
+    (!account || account.length > 40) && copy.chooseImportAccount,
+    !mapped && copy.invalidMap,
+    mapped && !valid.length && !(complete && parsed.length === 0) && copy.noImportRows,
+    idless && !complete && copy.confirmCompleteExport,
+    (complete || idless) && !rangeValid && copy.invalidRange,
+  ].filter((item) => item !== false);
+  const canSave = blockers.length === 0;
 
   async function selectFile(file?: File) {
     setRecords([]);
     setResult("");
     setComplete(false);
     setDetected(false);
-    setStart("");
-    setEnd("");
+    setStart(null);
+    setEnd(null);
     if (!file) return;
     setBusy(true);
     try {
@@ -121,19 +132,22 @@ export default function WestpacImport({ accounts, expenses, canWrite }: { accoun
         </label>
         {(mapping.credit ?? -1) < 0 && <label className="block"><input type="checkbox" checked={mapping.debitNegative} onChange={(event) => setState({ header, mapping: { ...mapping, debitNegative: event.target.checked } })} /> {copy.debitNegative}</label>}
         <label className="block"><input type="checkbox" checked={complete} onChange={(event) => setComplete(event.target.checked)} /> {copy.complete}</label>
-        {complete && <div className="grid grid-cols-2 gap-2">
+        {(complete || idless) && <div className="grid grid-cols-2 gap-2">
           <label>{copy.rangeStart}<input className="input w-full" type="date" value={start} onChange={(event) => setStart(event.target.value)} /></label>
           <label>{copy.rangeEnd}<input className="input w-full" type="date" value={end} onChange={(event) => setEnd(event.target.value)} /></label>
         </div>}
-        {!mapped && <p>{copy.invalidMap}</p>}
-        {complete && !rangeValid && <p>{copy.invalidRange}</p>}
+        {(complete || idless) && dates.length > 0 && <p className="text-sm">{copy.prefilledExportDates}</p>}
         {idless && <p className="text-sm">{copy.idless}</p>}
         {!!manualMatches && <p className="text-sm">{copy.possibleMatches(manualMatches)}</p>}
         <h4 className="font-semibold">{copy.preview}</h4>
         <p className="text-sm">{copy.previewAmounts}</p>
         <ul className="max-h-56 overflow-auto text-sm">{valid.map((row, index) => <li className="border-b py-1" key={index}>{row.date} · {row.description} · {money.format(row.cents / 100)}</li>)}</ul>
         {!!errors.length && <ul className="max-h-28 overflow-auto text-sm text-rose-700 dark:text-rose-300">{errors.map((error) => <li key={error}>{error}</li>)}</ul>}
-        <button className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-50" disabled={!canSave} onClick={() => void confirm()}>{copy.saveImport}</button>
+        {!canSave && <div id="csv-import-blockers" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100" aria-live="polite">
+          <p className="font-semibold">{copy.beforeImport}</p>
+          <ul className="list-disc space-y-1 pl-5">{blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul>
+        </div>}
+        <button className="w-full rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-50" aria-describedby={!canSave ? "csv-import-blockers" : undefined} disabled={!canSave} onClick={() => void confirm()}>{copy.saveImport}</button>
       </>}
     </fieldset>
     {busy && <p role="status">{UI_TEXT.common.pleaseWait}</p>}
