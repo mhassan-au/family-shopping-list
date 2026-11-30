@@ -165,6 +165,23 @@ export default function ActualSpending({ onBack }: { onBack: () => void }) {
     const suggestedCategory = suggestSpendingCategory(row.description, categories, category, merchantMap.get(merchantKey(row.description))?.category);
     return suggestCsvReview(row.description, row.cents, suggestedCategory);
   }
+  async function approveCsv(row: ActualRow) {
+    if (deciding) return;
+    const suggested = suggestReview(row);
+    if (row.reason === copy.possibleManual || row.reason === copy.possibleTransfer ||
+        (row.reason === copy.ambiguous && (suggested.kind === "spending" || suggested.kind === "other"))) {
+      setEditing(row);
+      setStatus("");
+      return;
+    }
+    setDeciding(true);
+    setStatus("");
+    try {
+      await saveSpendingReview(row.id, row.description, suggested, false, true);
+      setStatus(copy.saved);
+    } catch { setStatus(copy.error); }
+    finally { setDeciding(false); }
+  }
   const suggestion = editing && (editing.review ?? suggestReview(editing));
 
   return <main className="mx-auto max-w-md space-y-4 px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))]">
@@ -177,15 +194,20 @@ export default function ActualSpending({ onBack }: { onBack: () => void }) {
         <h3 className="font-semibold">{copy.pendingCsv} ({pendingCsv.length})</h3>
         <p className="text-sm">{copy.pendingCoverage(pendingCsv.length)}</p>
         <ul className="max-h-80 space-y-2 overflow-auto">
-          {pendingCsv.map((row) => <li key={row.id} className="rounded-lg border p-2">
+          {pendingCsv.map((row) => {
+            const suggested = suggestReview(row);
+            return <li key={row.id} className="rounded-lg border p-2">
             <div className="flex justify-between gap-2"><strong>{row.description}</strong><span>{aud(row.cents)}</span></div>
             <p className="text-sm">{row.date} · {row.account}</p>
-            <p className="text-sm">{row.reason}</p>
-            <div className="mt-2 flex gap-2">
-              <button disabled={deciding} className="rounded border px-2 py-1" onClick={() => { setEditing(row); setStatus(""); }}>{copy.acceptCsv}</button>
+            <p className="text-sm">{copy.suggestedCsvCategory(suggested.category || copy.kinds[suggested.kind])}</p>
+            {row.reason !== copy.unfamiliar && <p className="text-sm">{row.reason}</p>}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button disabled={deciding} className="rounded bg-emerald-700 px-2 py-1 text-white disabled:opacity-50" onClick={() => void approveCsv(row)}>{copy.approveCsv}</button>
               <button disabled={deciding} className="rounded border px-2 py-1" onClick={() => void rejectCsv(row)}>{copy.rejectCsv}</button>
+              <button disabled={deciding} className="rounded border px-2 py-1" onClick={() => { setEditing(row); setStatus(""); }}>{copy.changeCsvCategory}</button>
             </div>
-          </li>)}
+          </li>;
+          })}
         </ul>
       </section>}
       <details open={!anchor || undefined} className="rounded-xl border p-3">
@@ -246,7 +268,7 @@ export default function ActualSpending({ onBack }: { onBack: () => void }) {
           <div className="flex justify-between gap-2"><strong>{row.description}</strong><span>{aud(row.cents)}</span></div>
           <p className="text-sm">{row.date} · {copy[row.source]}{row.account ? ` · ${row.account}` : ""}</p>
           <p className="text-sm">{row.review ? `${copy.kinds[row.review.kind]}${row.review.category ? ` · ${category(row.review.category)}` : ""}` : row.reason}</p>
-          <button className="mt-1 rounded border px-2 py-1" onClick={() => { setEditing(row); setStatus(""); }}>{copy.review}</button>
+          <button className="mt-1 rounded border px-2 py-1" onClick={() => { setEditing(row); setStatus(""); }}>{row.source === "westpac" ? copy.changeCsvCategory : copy.review}</button>
         </li>)}</ul>
       </section>
     </>}
@@ -264,7 +286,7 @@ export default function ActualSpending({ onBack }: { onBack: () => void }) {
         </select></label>
         <label className="block"><input type="checkbox" name="remember" /> {copy.remember}</label>
         {status && <p role="alert">{status}</p>}
-        <div className="flex gap-2"><button type="button" disabled={deciding} onClick={() => setEditing(null)}>{UI_TEXT.common.cancel}</button><button disabled={deciding} className="rounded border px-3 py-2">{pendingAccept ? copy.acceptCsv : UI_TEXT.common.save}</button></div>
+        <div className="flex gap-2"><button type="button" disabled={deciding} onClick={() => setEditing(null)}>{UI_TEXT.common.cancel}</button><button disabled={deciding} className="rounded border px-3 py-2">{pendingAccept ? copy.approveCsv : UI_TEXT.common.save}</button></div>
       </form>
     </div>}
   </main>;
